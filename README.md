@@ -1,66 +1,85 @@
 # Canard_Control_Stability_Analysis
-# PI roll loop: stability check results
 
-Model: `roll_loop_stability.slx` (Simulink + `linmod`, delays as Pade-2), gains from
-`roll_gain_table.mat` (root-locus design, `roll_rl_flightdata.m`, zeta 0.7, wz 6 rad/s,
-Mach table extended to 5.7). Servo tau 20 ms, total loop delay 5.52 ms (ASSUMED values).
-Anti-windup `sat(v) - v` (inactive in the linear range). 131 frozen flight points,
-t = 2.0-43.6 s, Mach 0.24-5.19.
+Simulink stability analysis of the PI roll-rate loop (canard roll control).
+Summary of the results: [`results/README.md`](results/README.md).
+The gains are designed in **Canard_Control_Algorithm** (`roll_rl_flightdata.m`) and
+only read here, from `../Canard_Control_Algorithm/roll_gain_table.mat`
+(see `roll_gain_table_path.m`; override with the environment variable `ROLL_GAIN_TABLE`).
 
-## 1. Root-locus gain schedule: margins
+Needs MATLAB + Simulink only.
 
-| method | PM [deg] | GM [dB] | stable (131 pts) |
-|---|---|---|---|
-| `roll_rl_flightdata.m` STEP 5 | 45.59-48.75 | 18.47-18.66 | yes |
-| Simulink, schedule gains | 45.59-48.75 | 18.47-18.66 | yes |
-| Simulink, flight-computer gains (Mach table) | 45.58-48.78 | 18.46-18.69 | yes |
+## Model: `roll_loop_stability.slx` (roll channel only, 1 DOF)
 
-Point by point, Simulink vs `roll_rl_flightdata`: max |dPM| 7e-8 deg, max |dGM| 4e-5 dB.
-Max q (t = 20 s, M 3.5): PM 47.6 deg, GM 18.6 dB, dominant zeta 0.700.
-Lowest PM 45.6 deg at t = 43.6 s (M 4.12).
-File: `margins_root_locus_schedule.csv`.
+- plant `pdot = -a p + b delta + dL` (a, b, dL frozen or tabulated vs time)
+- servo `1/(tau_s s + 1)` with rate and travel limits, dead time
+- gyro delay (incl. half-sample hold), canard free play
+- PI with `sat(v) - v` back-calculation anti-windup
+- `GainSchedule`: `Kp = f(M_est) Ixx / qbar_est`, `Ki = wz Kp` (flight-computer form)
+- delays as Pade-2 for `linmod`; `LoopSwitch` opens the loop for margins
 
-Tool check against `roll_gain_design.m` (its own loop-shaping gains, 7 points):
-identical to 1e-7 deg / 4e-5 dB (Pade-2), 1e-12 (Pade-4, exact delay).
-File: `margins_roll_gain_design_crosscheck.csv`.
+## Controller
 
-## 2. Canard effectiveness error (b = 0.5x, 2x the model, gains unchanged)
+The discrete (960 Hz) flight-code controller lives in its own folder,
+**Canard_Roll_Controller** (`roll_pi_controller.slx`). The loop model here uses a
+continuous PI with the half-sample delay; the two are the same controller in the
+linear range.
 
-| b / b_model | PM [deg] | GM [dB] | crossover [rad/s] | stable |
-|---|---|---|---|---|
-| 1 | 45.6-48.8 | 18.5-18.7 | 19.2 | yes |
-| 0.5 | 45.5-51.1 | 24.5-24.7 | 10.9 | yes |
-| 2 | 35.6-37.5 | 12.4-12.7 | 33.2 | yes |
+## Canard free play (backlash)
 
-`roll_gain_design.m` (its gains): printed PM 41.3-46.6 (0.5x) / 38.8-39.2 (2x);
-recomputed with its formula: same; Simulink at its 7 points: same to 4e-7 deg.
-Files: `eta_error_root_locus_schedule.csv`, `eta_error_roll_gain_design_crosscheck.csv`.
+Simulink **Backlash** block `CanardFreePlay`, between the servo and the canard:
 
-## 3. Extra delay on GyroDelay (24 points incl. max q)
+```
+IntServo ──► CanardFreePlay ──► b_canard (× b) ──► roll plant
+δ_servo (servo shaft)   δ_canard (canard)  └──► outport delta_canard (logging)
+```
 
-| extra [ms] | min PM [deg] | PM max q [deg] | min GM [dB] | stable |
-|---|---|---|---|---|
-| 0 | 45.6 | 47.6 | 18.5 | yes |
-| 1 | 44.5 | 46.5 | 17.1 | yes |
-| 2 | 43.4 | 45.4 | 15.9 | yes |
-| 3 | 42.3 | 44.3 | 14.8 | yes |
-| 5 | 40.1 | 42.1 | 13.0 | yes |
-| 10 | 34.6 | 36.6 | 9.8 | yes |
-| 20 | 23.6 | 25.6 | 5.6 | yes |
-| 30 | 12.6 | 14.6 | 2.7 | yes |
-| 40 | 1.6 | 3.6 | 0.3 | yes |
-| 45 | -3.9 | -1.9 | -0.7 | NO |
+| parameter | value | meaning |
+|---|---|---|
+| `BacklashWidth` | `backlash_w` | **total** free play [rad] (half on each side); swept 0-1 deg |
+| `InitialOutput` | 0 | canard starts at 0 |
+| `ZeroCross` | on | contact/release instants located by the variable-step solver |
 
-PM drops 1.10 deg per ms (= wc 19.2 rad/s x 1 ms). File: `extra_delay_sweep.csv`.
+Behaviour (kinematic only): the canard stays put while the servo moves inside the gap
+and follows the servo, offset by w/2, once the servo pushes on an edge:
 
-## 4. Canard free play 0-1 deg (servo-side angle sensor, no aero preload = worst case)
+```
+δ_canard = min( max(δ_canard, δ_servo − w/2), δ_servo + w/2 )
+```
 
-Frozen points, fin-cant step, steady limit cycle: amplitude grows linearly with the
-free play; at max q 3.36 deg/s and +-0.43 deg roll per 1 deg free play, period 0.81 s.
-Noise-free runs can settle inside the gap for small widths (zeros in the table);
-any disturbance starts the limit cycle. File: `backlash_sweep_frozen_points.csv`.
+Same model as `roll_sim` in `canard_roll_envelope.m` (`cn = min(max(cn, dl - Bh), dl + Bh)`,
+`Bh = backlash/2`).
 
-Whole flight (scheduled gains, fin cant builds with q): max |p| after t = 10 s
-0.19 (0 deg) -> 1.53 (0.5 deg) -> 3.50 deg/s (1 deg). File: `backlash_sweep_flight.csv`.
+Assumptions (worst case):
+- no aerodynamic hinge-moment preload: the canard may rest anywhere in the gap
+  (in flight the hinge moment usually holds it against one side, which shrinks the effect);
+- no stiffness, inertia or impact between servo and canard (ideal hard stop);
+- the controller does not read the canard angle (anti-windup on `sat(v) - v`), so the
+  free play acts on the canard deflection only and does not enter the integrator.
 
-Comparison with `backlash_check.m`: pending (file not found on this machine).
+Limit-cycle numbers:
+- frozen point (`roll_backlash_analysis` → `roll_loop_sim`): fin-cant step dL at t = 0,
+  `p_ref = 0`, 30 s, `ode23t`, max step 0.5 ms; amplitude = half peak-to-peak of p over the
+  last 40 % of the run, period from upward crossings with hysteresis (half amplitude),
+  roll-angle amplitude from integrating p minus its mean;
+- whole flight (`roll_flight_sim`): a, b, dL, gains vs time, fin cant building with q;
+  max |p| after t = 10 s.
+
+Limitations:
+- noise-free runs can come to rest inside the gap for small widths (zeros in the
+  frozen-point table); any disturbance (e.g. a 0.05 s pulse) starts the limit cycle;
+- continuous PI (the flight code runs at 960 Hz, see `../Canard_Roll_Controller`);
+- linear analyses (margins, poles) use `backlash_w = 0`; the free play is nonlinear and
+  only shows in simulation.
+
+## Scripts
+
+| script | purpose |
+|---|---|
+| `roll_loop_params(k)` | frozen flight point k (default max q) |
+| `roll_loop_flight_params(opts)` | whole ascent, tables vs time |
+| `roll_loop_stability_analysis(opts)` | poles and margins along the flight (`b_scale`, `delay_extra`, `V_est_ratio`, fixed gains) |
+| `roll_loop_sim`, `roll_flight_sim` | nonlinear simulation, frozen point / whole flight |
+| `roll_backlash_analysis` | free-play limit cycle |
+| `roll_fixed_gain_comparison` | fixed vs scheduled gains |
+| `roll_velocity_error_analysis` | airspeed-estimate error tolerance |
+Results: `results/` (see `results/README.md`).
