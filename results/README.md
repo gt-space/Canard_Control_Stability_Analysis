@@ -52,7 +52,31 @@ Files: `eta_error_root_locus_schedule.csv`, `eta_error_roll_gain_design_crossche
 
 PM drops 1.10 deg per ms (= wc 19.2 rad/s x 1 ms). File: `extra_delay_sweep.csv`.
 
-## 4. Canard free play 0-1 deg (servo-side angle sensor, no aero preload = worst case)
+## 4. Airspeed estimate error (EKF)
+
+`V_est_ratio` = eps = V_est / V_true set in the model; `GainSchedule` computes
+Kp = f(eps M) Ixx / (eps^2 qbar). 17 frozen points x 32 values of eps (0.3-3), `linmod`.
+
+| criterion | allowed V_est / V_true (worst point over the flight) |
+|---|---|
+| PM >= 45 deg & GM >= 6 dB | 0.94 - 1.57 |
+| PM >= 30 deg & GM >= 6 dB | 0.62 - >=3.0 |
+| stable | 0.35 - >=3.0 |
+
+Underestimating the airspeed raises the gain (PM and GM drop, unstable near 0.35).
+Large overestimates lower the gain until the crossover nears the PI zero, so PM also drops
+(below 45 deg beyond ~1.6 at low Mach and late in the flight) but the loop stays stable.
+True Mach 3 read as Mach 4 (eps = 1.33): PM 50.0 deg, GM 22.0 dB at Mach 3.
+
+Fin-cant step at Mach 3.0 (t = 18.3 s), eps 0.6 / 0.8 / 1.0 / 1.33 / 2.0:
+PM 35.9 / 43.3 / 47.9 / 50.0 / 48.8 deg, peak |p| 7.4 / 9.1 / 11.2 / 14.2 / 19.0 deg/s.
+Whole flight: no saturation, max |p| after t = 10 s 0.09-0.47 deg/s.
+
+Figures: `airspeed_margins_vs_error.png`, `airspeed_allowed_error_vs_time.png`,
+`airspeed_step_mach3.png`, `airspeed_whole_flight.png`. Data: `airspeed_allowed_error.csv`,
+`airspeed_sim_cases.csv`, `airspeed_pm_vs_error.csv`, `airspeed_error_results.mat`.
+
+## 5. Canard free play 0-1 deg (servo-side angle sensor, no aero preload = worst case)
 
 Frozen points, fin-cant step, steady limit cycle: amplitude grows linearly with the
 free play; at max q 3.36 deg/s and +-0.43 deg roll per 1 deg free play, period 0.81 s.

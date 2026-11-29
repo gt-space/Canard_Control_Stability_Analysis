@@ -1,7 +1,8 @@
 # Canard_Control_Stability_Analysis
 
 Simulink stability analysis of the PI roll-rate loop (canard roll control).
-Summary of the results: [`results/README.md`](results/README.md).
+Full write-up (method, verification, results, limitations): [`stability_analysis_summary.md`](stability_analysis_summary.md).
+Numbers and figures: [`results/README.md`](results/README.md).
 The gains are designed in **Canard_Control_Algorithm** (`roll_rl_flightdata.m`) and
 only read here, from `../Canard_Control_Algorithm/roll_gain_table.mat`
 (see `roll_gain_table_path.m`; override with the environment variable `ROLL_GAIN_TABLE`).

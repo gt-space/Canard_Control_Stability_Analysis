@@ -21,6 +21,7 @@ function R = roll_loop_stability_analysis(opts)
 %     Kp, Ki      []  fixed gains instead of the schedule (scalars)
 %     gain_scale  1   multiplier on Kp and Ki (scalar or one per point)
 %     V_est_ratio 1   EKF airspeed / true airspeed seen by the gain schedule
+%                     (scalar or one per point)
 %     b_scale     1   true canard effectiveness / model (eta error), gains unchanged
 %     delay_extra 0   extra delay added to GyroDelay [s]
 %     ks          []  rows of the schedule to analyse (default all)
@@ -37,6 +38,7 @@ S = load(roll_gain_table_path());  s = S.roll_gain_table.schedule;
 ks = opts.ks;  if isempty(ks), ks = 1:numel(s.t); end
 N = numel(ks);
 gsc = opts.gain_scale(:).*ones(N, 1);
+vsc = opts.V_est_ratio(:).*ones(N, 1);
 w = logspace(-1, 4, 4000);
 
 R.t = s.t(ks);  R.mach = s.mach(ks);  R.qbar = s.qbar(ks);  R.ks = ks(:);  R.gain_scale = gsc;
@@ -45,7 +47,7 @@ R.poles = cell(N, 1);
 ws = warning('off', 'Simulink:Engine:UsingDefaultMaxStepSize');
 for k = 1:N
     prm = roll_loop_params(ks(k));
-    prm.gain_mult = gsc(k);  prm.V_est_ratio = opts.V_est_ratio;
+    prm.gain_mult = gsc(k);  prm.V_est_ratio = vsc(k);
     prm.b_roll = opts.b_scale*prm.b_roll;                 % true canard effectiveness (eta error)
     prm.Td_sensor = prm.Td_sensor + opts.delay_extra;     % extra delay on GyroDelay
     assignin('base', 'b_roll', prm.b_roll);  assignin('base', 'Td_sensor', prm.Td_sensor);
